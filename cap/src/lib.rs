@@ -603,11 +603,18 @@ pub fn cap_drop_bound(cap: Capability) -> Result<()> {
 }
 
 /// Test to see if a capability is within the bounding set
+///
+/// The kernel rejects capabilities above its own `CAP_LAST_CAP` with `EINVAL`.
+/// Such a capability can't be in the bounding set, so this isn't an error.  For
+/// example, `CAP_CHECKPOINT_RESTORE` is unknown to kernels older than 5.9.
 pub fn cap_within_bound(cap: Capability) -> Result<bool> {
     // SAFETY: This function takes no pointers and return value is checked and
     //         wrapped in a `Result<bool>` type.
     match unsafe { cap_bindgen::cap_get_bound(cap as cap_bindgen::cap_value_t) } {
-        -1 => Err(CapabilityError::GetCapBoundFailure(Errno::last())),
+        -1 => match Errno::last() {
+            Errno::EINVAL => Ok(false),
+            errno => Err(CapabilityError::GetCapBoundFailure(errno)),
+        },
         ret => Ok(ret > 0),
     }
 }
